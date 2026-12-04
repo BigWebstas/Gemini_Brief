@@ -9,6 +9,7 @@ A self-hosted, Unraid-compatible Docker container with a Web UI where you define
 - **Markdown-First Output**: View rendered or raw Markdown in the Web UI, copy with one click, download `.md` files, and inspect the search queries and grounded sources Gemini used.
 - **Built-in Cron Scheduler**: Pick from schedule presets (daily, weekdays, weekly, every 6 hours, hourly) or enter any 5-field cron expression with per-brief timezone support.
 - **Optional Email Delivery**: Send compiled briefings automatically on schedule (or re-send any past run on demand) via SMTP with both styled HTML and plain-text Markdown parts.
+- **Built-in Login Protection**: Optional hard-set single-user login via `AUTH_USERNAME` and `AUTH_PASSWORD` environment variables with HMAC-signed `HttpOnly` session cookies.
 - **Unraid Ready**: Supports `PUID`/`PGID` (defaults `99:100`, Unraid's `nobody:users`), `UMASK`, `/data` persistent SQLite storage, OCI/Unraid labels, healthcheck, and a Community Applications XML template (`unraid/gemini-brief.xml`).
 
 ## Quick Start (Unraid)
@@ -40,6 +41,9 @@ All settings can be provided via environment variables **or** updated directly i
 
 | Variable | Default | Description |
 | --- | --- | --- |
+| `AUTH_USERNAME` | `admin` | Hard-set login username (used when `AUTH_PASSWORD` is set) |
+| `AUTH_PASSWORD` | *(empty)* | Set to enable the Web UI login page and protect all API endpoints; leave empty to disable auth |
+| `AUTH_SECRET` | *(auto)* | Optional session cookie signing secret (auto-generated and persisted in `/data/gemini_brief.db` if empty) |
 | `GEMINI_API_KEY` | *(empty)* | Google AI Studio / Gemini API key |
 | `GEMINI_MODEL` | `gemini-2.5-flash` | Gemini model supporting Google Search grounding |
 | `TZ` | `UTC` | Default container & scheduler timezone |

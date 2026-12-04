@@ -9,19 +9,22 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query, Response
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi import FastAPI, HTTPException, Query, Request, Response
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
 from gemini_brief import __version__
+from gemini_brief.auth import SESSION_COOKIE_NAME, SESSION_TTL_SECONDS, AuthManager
 from gemini_brief.config import EnvConfig
 from gemini_brief.db import Database
 from gemini_brief.email_service import EmailService
 from gemini_brief.gemini_service import GeminiService
 from gemini_brief.models import (
+    AuthStatusOut,
     BriefCreate,
     BriefOut,
     BriefUpdate,
+    LoginRequest,
     RunOut,
     RunSummary,
     SendEmailRequest,
@@ -92,9 +95,29 @@ def create_app(
         fastapi_kwargs["telemetry"] = {"tracing": False, "metrics": False, "logs": False}
 
     app = FastAPI(**fastapi_kwargs)
+    auth = AuthManager(env=config, db=db)
     app.state.db = db
     app.state.env = config
     app.state.scheduler = coordinator
+    app.state.auth = auth
+
+    _PUBLIC_API_PATHS = {
+        "/api/health",
+        "/api/auth/status",
+        "/api/auth/login",
+        "/api/auth/logout",
+    }
+
+    @app.middleware("http")
+    async def auth_middleware(request: Request, call_next):
+        path = request.url.path
+        if auth.enabled and path.startswith("/api/") and path not in _PUBLIC_API_PATHS:
+            if not auth.is_request_authenticated(request):
+                return JSONResponse(
+                    status_code=401,
+                    content={"detail": "Authentication required"},
+                )
+        return await call_next(request)
 
     def _hydrate_brief(brief: dict[str, Any], latest_run: dict[str, Any] | None = None) -> BriefOut:
         return BriefOut(
@@ -110,6 +133,47 @@ def create_app(
             "version": __version__,
             "scheduled_jobs": coordinator.scheduled_job_count(),
         }
+
+    # --- Authentication ---
+
+    @app.get("/api/auth/status", response_model=AuthStatusOut)
+    async def auth_status(request: Request) -> AuthStatusOut:
+        if not auth.enabled:
+            return AuthStatusOut(auth_enabled=False, authenticated=True, username=None)
+        authenticated = auth.is_request_authenticated(request)
+        return AuthStatusOut(
+            auth_enabled=True,
+            authenticated=authenticated,
+            username=auth.username if authenticated else None,
+        )
+
+    @app.post("/api/auth/login", response_model=AuthStatusOut)
+    async def auth_login(payload: LoginRequest, request: Request, response: Response) -> AuthStatusOut:
+        if not auth.enabled:
+            return AuthStatusOut(auth_enabled=False, authenticated=True, username=None)
+        if not auth.verify_credentials(payload.username, payload.password):
+            raise HTTPException(status_code=401, detail="Invalid username or password")
+
+        token = auth.create_session_token()
+        response.set_cookie(
+            key=SESSION_COOKIE_NAME,
+            value=token,
+            max_age=SESSION_TTL_SECONDS,
+            httponly=True,
+            samesite="lax",
+            secure=auth.should_use_secure_cookie(request),
+            path="/",
+        )
+        return AuthStatusOut(auth_enabled=True, authenticated=True, username=auth.username)
+
+    @app.post("/api/auth/logout", response_model=AuthStatusOut)
+    async def auth_logout(response: Response) -> AuthStatusOut:
+        response.delete_cookie(key=SESSION_COOKIE_NAME, path="/")
+        return AuthStatusOut(
+            auth_enabled=auth.enabled,
+            authenticated=not auth.enabled,
+            username=None,
+        )
 
     # --- Briefs CRUD ---
 

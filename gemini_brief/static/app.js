@@ -2,6 +2,8 @@
   "use strict";
 
   const state = {
+    authEnabled: false,
+    authUsername: null,
     briefs: [],
     recentRuns: [],
     settings: null,
@@ -233,8 +235,44 @@
     setTimeout(() => el.remove(), 4200);
   }
 
+  function showLoginScreen(errorMsg = "") {
+    if (state.pollTimer) {
+      clearTimeout(state.pollTimer);
+      state.pollTimer = null;
+    }
+    state.briefs = [];
+    state.recentRuns = [];
+    state.briefRuns = [];
+    state.selectedBriefId = null;
+    state.selectedRunId = null;
+
+    document.getElementById("app-shell").classList.add("hidden");
+    document.getElementById("login-screen").classList.remove("hidden");
+    const errEl = document.getElementById("login-error");
+    if (errorMsg) {
+      errEl.textContent = errorMsg;
+      errEl.classList.remove("hidden");
+    } else {
+      errEl.textContent = "";
+      errEl.classList.add("hidden");
+    }
+    document.getElementById("login-password").value = "";
+    document.getElementById("login-username").focus();
+  }
+
+  function showAppShell() {
+    document.getElementById("login-screen").classList.add("hidden");
+    document.getElementById("app-shell").classList.remove("hidden");
+    const logoutBtn = document.getElementById("btn-logout");
+    logoutBtn.classList.toggle("hidden", !state.authEnabled);
+    if (state.authUsername) {
+      logoutBtn.title = `Sign out (${state.authUsername})`;
+    }
+  }
+
   async function api(path, options = {}) {
     const opts = {
+      credentials: "same-origin",
       headers: { "Content-Type": "application/json", ...(options.headers || {}) },
       ...options,
     };
@@ -251,6 +289,10 @@
       const detail =
         (data && (data.detail || (Array.isArray(data.detail) ? data.detail[0]?.msg : null))) ||
         `Request failed (${res.status})`;
+      if (res.status === 401 && !path.startsWith("/api/auth/")) {
+        state.authEnabled = true;
+        showLoginScreen("Your session has expired. Please sign in again.");
+      }
       throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
     }
     return data;
@@ -1096,7 +1138,64 @@
     });
   }
 
+  async function handleLoginSubmit(evt) {
+    evt.preventDefault();
+    const submitBtn = document.getElementById("login-submit");
+    const errEl = document.getElementById("login-error");
+    errEl.classList.add("hidden");
+    submitBtn.disabled = true;
+
+    try {
+      const status = await api("/api/auth/login", {
+        method: "POST",
+        body: JSON.stringify({
+          username: document.getElementById("login-username").value.trim(),
+          password: document.getElementById("login-password").value,
+        }),
+      });
+      state.authEnabled = Boolean(status.auth_enabled);
+      state.authUsername = status.username || null;
+      document.getElementById("login-password").value = "";
+      showAppShell();
+      await refreshAll();
+    } catch (err) {
+      errEl.textContent = err.message || "Invalid username or password";
+      errEl.classList.remove("hidden");
+    } finally {
+      submitBtn.disabled = false;
+    }
+  }
+
+  async function handleLogout() {
+    try {
+      await api("/api/auth/logout", { method: "POST" });
+    } catch {
+      // ignore
+    }
+    state.authUsername = null;
+    showLoginScreen();
+  }
+
+  async function bootstrap() {
+    try {
+      const status = await api("/api/auth/status");
+      state.authEnabled = Boolean(status.auth_enabled);
+      state.authUsername = status.username || null;
+      if (state.authEnabled && !status.authenticated) {
+        showLoginScreen();
+        return;
+      }
+      showAppShell();
+      await refreshAll();
+    } catch (err) {
+      showAppShell();
+      showToast(`Failed to load app: ${err.message}`, "error");
+    }
+  }
+
   function bindStaticEvents() {
+    document.getElementById("login-form").addEventListener("submit", handleLoginSubmit);
+    document.getElementById("btn-logout").addEventListener("click", handleLogout);
     document.getElementById("btn-new-brief").addEventListener("click", () => openBriefModal());
     document.getElementById("btn-settings").addEventListener("click", openSettingsModal);
     document.getElementById("pill-gemini").addEventListener("click", openSettingsModal);
@@ -1142,7 +1241,5 @@
 
   initTheme();
   bindStaticEvents();
-  refreshAll().catch((err) => {
-    showToast(`Failed to load app: ${err.message}`, "error");
-  });
+  bootstrap();
 })();

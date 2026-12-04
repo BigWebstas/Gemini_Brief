@@ -424,6 +424,21 @@ class Database:
 
     # --- Settings ---
 
+    def get_or_create_internal_value(self, key: str, factory: Any) -> str:
+        with self._connect() as conn:
+            row = conn.execute("SELECT value FROM app_settings WHERE key = ?", (key,)).fetchone()
+            if row and row["value"]:
+                return str(row["value"])
+            generated = str(factory())
+            conn.execute(
+                """
+                INSERT INTO app_settings (key, value) VALUES (?, ?)
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value
+                """,
+                (key, generated),
+            )
+            return generated
+
     def _raw_settings(self) -> dict[str, str]:
         with self._connect() as conn:
             rows = conn.execute("SELECT key, value FROM app_settings").fetchall()

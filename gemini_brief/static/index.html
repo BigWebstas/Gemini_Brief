@@ -7,7 +7,36 @@
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
-  <div class="app-shell">
+  <!-- Login Screen (shown when AUTH_PASSWORD is configured and user is signed out) -->
+  <div class="login-screen hidden" id="login-screen">
+    <div class="login-card">
+      <div class="login-brand">
+        <div class="brand-mark" aria-hidden="true">✦</div>
+        <div>
+          <h1>Gemini Brief</h1>
+          <p class="brand-sub">Sign in to access your scheduled briefings</p>
+        </div>
+      </div>
+
+      <div class="alert alert-danger hidden" id="login-error" role="alert"></div>
+
+      <form id="login-form">
+        <div class="form-group">
+          <label for="login-username">Username</label>
+          <input id="login-username" type="text" required autocomplete="username" placeholder="admin" />
+        </div>
+        <div class="form-group">
+          <label for="login-password">Password</label>
+          <input id="login-password" type="password" required autocomplete="current-password" placeholder="Enter your password" />
+        </div>
+        <button class="btn btn-primary login-submit" id="login-submit" type="submit">
+          Sign In
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <div class="app-shell hidden" id="app-shell">
     <header class="topbar">
       <div class="brand">
         <div class="brand-mark" aria-hidden="true">✦</div>
@@ -37,6 +66,9 @@
         </button>
         <button class="btn btn-ghost" id="btn-settings" type="button">
           Settings
+        </button>
+        <button class="btn btn-ghost hidden" id="btn-logout" type="button" title="Sign out">
+          Sign Out
         </button>
         <button class="btn btn-primary" id="btn-new-brief" type="button">
           + New Brief

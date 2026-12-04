@@ -39,6 +39,17 @@ class EnvConfig:
     smtp_to: str
     smtp_use_tls: bool
     smtp_use_ssl: bool
+    auth_username: str = ""
+    auth_password: str = ""
+    auth_secret: str = ""
+
+    @property
+    def auth_enabled(self) -> bool:
+        return bool(self.auth_password)
+
+    @property
+    def effective_auth_username(self) -> str:
+        return self.auth_username or "admin"
 
     @classmethod
     def from_env(cls) -> "EnvConfig":
@@ -57,4 +68,7 @@ class EnvConfig:
             smtp_to=os.getenv("SMTP_TO", "").strip(),
             smtp_use_tls=_env_bool("SMTP_USE_TLS", True),
             smtp_use_ssl=_env_bool("SMTP_USE_SSL", False),
+            auth_username=os.getenv("AUTH_USERNAME", "").strip(),
+            auth_password=os.getenv("AUTH_PASSWORD", ""),
+            auth_secret=os.getenv("AUTH_SECRET", "").strip(),
         )

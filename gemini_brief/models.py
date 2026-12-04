@@ -181,3 +181,14 @@ class SendEmailRequest(BaseModel):
 
 class TestEmailRequest(BaseModel):
     recipients: str = Field(default="", max_length=1000)
+
+
+class LoginRequest(BaseModel):
+    username: str = Field(..., min_length=1, max_length=160)
+    password: str = Field(..., min_length=1, max_length=512)
+
+
+class AuthStatusOut(BaseModel):
+    auth_enabled: bool
+    authenticated: bool
+    username: str | None = None

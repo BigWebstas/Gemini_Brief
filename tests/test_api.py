@@ -54,7 +54,12 @@ class FakeEmailService(EmailService):
         return recipients
 
 
-def _make_env(tmp_path: Path) -> EnvConfig:
+def _make_env(
+    tmp_path: Path,
+    auth_username: str = "",
+    auth_password: str = "",
+    auth_secret: str = "",
+) -> EnvConfig:
     return EnvConfig(
         data_dir=tmp_path,
         db_path=tmp_path / "test.db",
@@ -69,6 +74,9 @@ def _make_env(tmp_path: Path) -> EnvConfig:
         smtp_to="default@example.com",
         smtp_use_tls=True,
         smtp_use_ssl=False,
+        auth_username=auth_username,
+        auth_password=auth_password,
+        auth_secret=auth_secret,
     )
 
 
@@ -210,3 +218,62 @@ def test_settings_mask_secrets_and_support_ui_overrides(tmp_path: Path):
         test_res = client.post("/api/settings/test-email", json={"recipients": ""})
         assert test_res.status_code == 200
         assert test_res.json()["recipients"] == ["alerts@example.com"]
+
+
+def test_env_auth_protects_api_and_manages_sessions(tmp_path: Path):
+    env = _make_env(tmp_path, auth_username="webstas", auth_password="super-secret-password")
+    app = create_app(env=env, gemini_service=FakeGeminiService(), email_service=FakeEmailService())
+
+    with TestClient(app) as client:
+        # Healthcheck & auth status remain accessible while unauthenticated
+        assert client.get("/api/health").status_code == 200
+        status = client.get("/api/auth/status").json()
+        assert status == {"auth_enabled": True, "authenticated": False, "username": None}
+
+        # Protected API endpoints reject unauthenticated requests
+        assert client.get("/api/briefs").status_code == 401
+        assert client.get("/api/runs").status_code == 401
+        assert client.get("/api/settings").status_code == 401
+
+        # Wrong credentials fail
+        bad = client.post("/api/auth/login", json={"username": "webstas", "password": "wrong"})
+        assert bad.status_code == 401
+        bad_user = client.post(
+            "/api/auth/login", json={"username": "admin", "password": "super-secret-password"}
+        )
+        assert bad_user.status_code == 401
+
+        # Tampered cookie is rejected
+        client.cookies.set("gemini_brief_session", "ZmFrZQ==.9999999999.deadbeef")
+        assert client.get("/api/briefs").status_code == 401
+        client.cookies.clear()
+
+        # Valid login sets HttpOnly session cookie and unlocks API
+        ok = client.post(
+            "/api/auth/login",
+            json={"username": "webstas", "password": "super-secret-password"},
+        )
+        assert ok.status_code == 200
+        assert ok.json() == {"auth_enabled": True, "authenticated": True, "username": "webstas"}
+        assert "httponly" in ok.headers.get("set-cookie", "").lower()
+
+        assert client.get("/api/auth/status").json()["authenticated"] is True
+        assert client.get("/api/briefs").status_code == 200
+        assert client.get("/api/settings").status_code == 200
+
+        # Logout invalidates session
+        saved_cookie = client.cookies.get("gemini_brief_session")
+        assert saved_cookie
+        out = client.post("/api/auth/logout")
+        assert out.status_code == 200
+        assert client.get("/api/briefs").status_code == 401
+
+    # Rotating AUTH_PASSWORD invalidates previously issued cookies
+    rotated_app = create_app(
+        env=_make_env(tmp_path, auth_username="webstas", auth_password="new-rotated-password"),
+        gemini_service=FakeGeminiService(),
+        email_service=FakeEmailService(),
+    )
+    with TestClient(rotated_app) as client:
+        client.cookies.set("gemini_brief_session", saved_cookie)
+        assert client.get("/api/briefs").status_code == 401
