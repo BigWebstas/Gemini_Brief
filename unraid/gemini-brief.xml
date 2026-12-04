@@ -1,0 +1,45 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>gemini-brief</Name>
+  <Repository>ghcr.io/bigwebstas/gemini-brief:latest</Repository>
+  <Registry>https://github.com/BigWebstas/Gemini_Brief/pkgs/container/gemini-brief</Registry>
+  <Network>bridge</Network>
+  <MyIP/>
+  <MyMAC/>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/BigWebstas/Gemini_Brief/issues</Support>
+  <Project>https://github.com/BigWebstas/Gemini_Brief</Project>
+  <ReadMe>https://github.com/BigWebstas/Gemini_Brief#readme</ReadMe>
+  <Overview>Self-hosted Web UI for scheduled Gemini Google Search briefings. Enter specific places, topics, areas, and optional instructions—Gemini searches the web on your cron schedule, compiles a clean Markdown briefing with grounded sources, displays it in the Web UI, and optionally emails it via SMTP.&#13;
+&#13;
+You can provide GEMINI_API_KEY and SMTP settings via template variables below or configure them directly inside the Web UI Settings modal.</Overview>
+  <Category>Productivity: Tools: AI:</Category>
+  <WebUI>http://[IP]:[PORT:8000]/</WebUI>
+  <TemplateURL>https://raw.githubusercontent.com/BigWebstas/Gemini_Brief/main/unraid/gemini-brief.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/BigWebstas/Gemini_Brief/main/unraid/gemini-brief-icon.png</Icon>
+  <ExtraParams>--restart=unless-stopped</ExtraParams>
+  <PostArgs/>
+  <CPUset/>
+  <DateInstalled/>
+  <DonateText/>
+  <DonateLink/>
+  <Requires/>
+  <Config Name="Web UI Port" Target="8000" Default="8765" Mode="tcp" Description="HTTP port for the Gemini Brief Web UI." Type="Port" Display="always" Required="true" Mask="false">8765</Config>
+  <Config Name="Appdata (/data)" Target="/data" Default="/mnt/user/appdata/gemini-brief" Mode="rw" Description="Persistent storage for the SQLite database (briefs, run history, and UI settings). Keep on an SSD/cache share if available." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/gemini-brief</Config>
+  <Config Name="Gemini API Key" Target="GEMINI_API_KEY" Default="" Mode="" Description="Google AI Studio / Gemini API key (optional here if you prefer entering it inside the Web UI Settings modal)." Type="Variable" Display="always" Required="false" Mask="true"/>
+  <Config Name="Gemini Model" Target="GEMINI_MODEL" Default="gemini-2.5-flash" Mode="" Description="Gemini model supporting Google Search grounding (e.g. gemini-2.5-flash, gemini-2.5-pro)." Type="Variable" Display="always" Required="false" Mask="false">gemini-2.5-flash</Config>
+  <Config Name="Timezone" Target="TZ" Default="America/Denver" Mode="" Description="Default IANA timezone for scheduled runs (e.g. America/Denver, America/New_York, UTC)." Type="Variable" Display="always" Required="false" Mask="false">America/Denver</Config>
+  <Config Name="SMTP Host" Target="SMTP_HOST" Default="" Mode="" Description="Optional SMTP server hostname for emailing briefs (e.g. smtp.gmail.com, smtp.protonmail.ch). Can also be configured in Web UI Settings." Type="Variable" Display="always" Required="false" Mask="false"/>
+  <Config Name="SMTP Port" Target="SMTP_PORT" Default="587" Mode="" Description="SMTP port (587 for STARTTLS, 465 for implicit SSL)." Type="Variable" Display="always" Required="false" Mask="false">587</Config>
+  <Config Name="SMTP Username" Target="SMTP_USERNAME" Default="" Mode="" Description="SMTP login username." Type="Variable" Display="always" Required="false" Mask="false"/>
+  <Config Name="SMTP Password" Target="SMTP_PASSWORD" Default="" Mode="" Description="SMTP password or app password." Type="Variable" Display="always" Required="false" Mask="true"/>
+  <Config Name="SMTP From" Target="SMTP_FROM" Default="" Mode="" Description="Sender address (defaults to SMTP Username if blank)." Type="Variable" Display="always" Required="false" Mask="false"/>
+  <Config Name="SMTP Default Recipients" Target="SMTP_TO" Default="" Mode="" Description="Default comma-separated email recipients when a brief has email enabled." Type="Variable" Display="always" Required="false" Mask="false"/>
+  <Config Name="SMTP Use STARTTLS" Target="SMTP_USE_TLS" Default="true" Mode="" Description="Enable STARTTLS encryption (recommended for port 587)." Type="Variable" Display="advanced" Required="false" Mask="false">true</Config>
+  <Config Name="SMTP Use Implicit SSL" Target="SMTP_USE_SSL" Default="false" Mode="" Description="Enable implicit SSL/TLS (typically for port 465; disable STARTTLS if enabled)." Type="Variable" Display="advanced" Required="false" Mask="false">false</Config>
+  <Config Name="PUID" Target="PUID" Default="99" Mode="" Description="User ID for container process and /data ownership (Unraid default: 99 = nobody)." Type="Variable" Display="advanced" Required="false" Mask="false">99</Config>
+  <Config Name="PGID" Target="PGID" Default="100" Mode="" Description="Group ID for container process and /data ownership (Unraid default: 100 = users)." Type="Variable" Display="advanced" Required="false" Mask="false">100</Config>
+  <Config Name="UMASK" Target="UMASK" Default="022" Mode="" Description="File creation umask for files written under /data." Type="Variable" Display="advanced" Required="false" Mask="false">022</Config>
+  <TailscaleStateDir/>
+</Container>

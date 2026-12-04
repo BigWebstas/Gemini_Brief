@@ -1,0 +1,212 @@
+"""End-to-end API, scheduler, and persistence tests for Gemini Brief."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from gemini_brief.api import create_app
+from gemini_brief.config import EnvConfig
+from gemini_brief.email_service import EmailService
+from gemini_brief.gemini_service import GeminiBriefResult, GeminiService
+from gemini_brief.models import RuntimeSettings, SourceLink
+
+
+class FakeGeminiService(GeminiService):
+    def __init__(self) -> None:
+        self.calls: list[dict] = []
+
+    def generate_brief(self, brief: dict, settings: RuntimeSettings) -> GeminiBriefResult:
+        self.calls.append({"brief": brief, "model": settings.gemini_model})
+        return GeminiBriefResult(
+            markdown_content=(
+                f"# {brief['title']}\n\n"
+                "## Highlights\n"
+                "- **Top Pick**: Compiled from Google Search.\n\n"
+                "## Sources\n"
+                "- [Example News](https://example.com/news)\n"
+            ),
+            sources=[SourceLink(title="Example News", url="https://example.com/news")],
+            search_queries=[f"{brief['title']} latest"],
+            model_used=settings.gemini_model,
+        )
+
+
+class FakeEmailService(EmailService):
+    def __init__(self, should_fail: bool = False) -> None:
+        self.should_fail = should_fail
+        self.sent: list[dict] = []
+
+    def send_markdown_email(
+        self,
+        settings: RuntimeSettings,
+        recipients_raw: str,
+        subject: str,
+        markdown_content: str,
+    ) -> list[str]:
+        if self.should_fail:
+            raise RuntimeError("SMTP refused connection")
+        recipients = [r.strip() for r in (recipients_raw or settings.smtp_to).split(",") if r.strip()]
+        if not recipients:
+            raise ValueError("No recipients")
+        self.sent.append({"recipients": recipients, "subject": subject, "markdown": markdown_content})
+        return recipients
+
+
+def _make_env(tmp_path: Path) -> EnvConfig:
+    return EnvConfig(
+        data_dir=tmp_path,
+        db_path=tmp_path / "test.db",
+        timezone="UTC",
+        gemini_api_key="env-secret-key",
+        gemini_model="gemini-2.5-flash",
+        smtp_host="smtp.example.com",
+        smtp_port=587,
+        smtp_username="sender@example.com",
+        smtp_password="smtp-secret-password",
+        smtp_from="sender@example.com",
+        smtp_to="default@example.com",
+        smtp_use_tls=True,
+        smtp_use_ssl=False,
+    )
+
+
+def test_full_brief_lifecycle_schedule_run_and_email(tmp_path: Path):
+    fake_gemini = FakeGeminiService()
+    fake_email = FakeEmailService()
+    app = create_app(env=_make_env(tmp_path), gemini_service=fake_gemini, email_service=fake_email)
+
+    with TestClient(app) as client:
+        # Web UI root loads
+        root = client.get("/")
+        assert root.status_code == 200
+        assert "Gemini Brief" in root.text
+
+        # Health starts with 0 scheduled jobs
+        health = client.get("/api/health").json()
+        assert health["status"] == "ok"
+        assert health["scheduled_jobs"] == 0
+
+        # Create brief with places, topics, areas, cron, and email enabled
+        create_res = client.post(
+            "/api/briefs",
+            json={
+                "title": "Denver Food & Tech",
+                "places": ["Denver, CO", "Boulder, CO"],
+                "topics": ["new restaurants", "AI meetups"],
+                "areas": ["RiNo", "Downtown"],
+                "instructions": "Keep items concise.",
+                "cron_expression": "0 8 * * 1-5",
+                "timezone": "America/Denver",
+                "enabled": True,
+                "send_email": True,
+                "email_recipients": "team@example.com",
+            },
+        )
+        assert create_res.status_code == 201
+        brief = create_res.json()
+        assert brief["next_run_at"] is not None
+        assert brief["places"] == ["Denver, CO", "Boulder, CO"]
+
+        # Scheduler should now have 1 job
+        assert client.get("/api/health").json()["scheduled_jobs"] == 1
+
+        # Run synchronously via ?wait=true
+        run_res = client.post(f"/api/briefs/{brief['id']}/run?wait=true")
+        assert run_res.status_code == 200
+        run = run_res.json()
+        assert run["status"] == "completed"
+        assert run["email_status"] == "sent"
+        assert "# Denver Food & Tech" in run["markdown_content"]
+        assert len(run["sources"]) == 1
+        assert len(fake_email.sent) == 1
+        assert fake_email.sent[0]["recipients"] == ["team@example.com"]
+
+        # Download raw Markdown file
+        md_res = client.get(f"/api/runs/{run['id']}/markdown")
+        assert md_res.status_code == 200
+        assert "text/markdown" in md_res.headers["content-type"]
+        assert "# Denver Food & Tech" in md_res.text
+
+        # Re-send email to custom recipient
+        resend_res = client.post(
+            f"/api/runs/{run['id']}/email",
+            json={"recipients": "extra@example.com"},
+        )
+        assert resend_res.status_code == 200
+        assert fake_email.sent[-1]["recipients"] == ["extra@example.com"]
+
+        # Pause brief removes scheduled job
+        pause_payload = {
+            "title": brief["title"],
+            "places": brief["places"],
+            "topics": brief["topics"],
+            "areas": brief["areas"],
+            "instructions": brief["instructions"],
+            "cron_expression": brief["cron_expression"],
+            "timezone": brief["timezone"],
+            "enabled": False,
+            "send_email": False,
+            "email_recipients": "",
+        }
+        updated = client.put(f"/api/briefs/{brief['id']}", json=pause_payload).json()
+        assert updated["enabled"] is False
+        assert updated["next_run_at"] is None
+        assert client.get("/api/health").json()["scheduled_jobs"] == 0
+
+        # Delete brief removes brief and cascaded runs
+        del_res = client.delete(f"/api/briefs/{brief['id']}")
+        assert del_res.status_code == 204
+        assert client.get("/api/runs").json() == []
+
+
+def test_email_failure_still_preserves_compiled_markdown(tmp_path: Path):
+    fake_gemini = FakeGeminiService()
+    failing_email = FakeEmailService(should_fail=True)
+    app = create_app(env=_make_env(tmp_path), gemini_service=fake_gemini, email_service=failing_email)
+
+    with TestClient(app) as client:
+        brief = client.post(
+            "/api/briefs",
+            json={
+                "title": "AI Weekly",
+                "topics": ["Gemini"],
+                "send_email": True,
+            },
+        ).json()
+
+        run = client.post(f"/api/briefs/{brief['id']}/run?wait=true").json()
+        assert run["status"] == "completed"
+        assert "# AI Weekly" in run["markdown_content"]
+        assert run["email_status"] == "failed"
+        assert "SMTP refused connection" in run["email_error"]
+
+
+def test_settings_mask_secrets_and_support_ui_overrides(tmp_path: Path):
+    fake_email = FakeEmailService()
+    app = create_app(env=_make_env(tmp_path), gemini_service=FakeGeminiService(), email_service=fake_email)
+
+    with TestClient(app) as client:
+        initial = client.get("/api/settings").json()
+        assert initial["has_gemini_api_key"] is True
+        assert initial["gemini_api_key_source"] == "env"
+        assert "gemini_api_key" not in initial
+        assert "smtp_password" not in initial
+
+        updated = client.put(
+            "/api/settings",
+            json={
+                "gemini_api_key": "ui-override-key",
+                "gemini_model": "gemini-2.5-pro",
+                "smtp_to": "alerts@example.com",
+            },
+        ).json()
+        assert updated["gemini_api_key_source"] == "ui"
+        assert updated["gemini_model"] == "gemini-2.5-pro"
+        assert updated["smtp_to"] == "alerts@example.com"
+
+        # Send test email works via API
+        test_res = client.post("/api/settings/test-email", json={"recipients": ""})
+        assert test_res.status_code == 200
+        assert test_res.json()["recipients"] == ["alerts@example.com"]

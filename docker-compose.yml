@@ -1,0 +1,29 @@
+services:
+  gemini-brief:
+    image: ghcr.io/bigwebstas/gemini-brief:latest
+    build: .
+    container_name: gemini-brief
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8765}:8000"
+    environment:
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      TZ: ${TZ:-UTC}
+      PUID: ${PUID:-99}
+      PGID: ${PGID:-100}
+      UMASK: ${UMASK:-022}
+      DATA_DIR: /data
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_TO: ${SMTP_TO:-}
+      SMTP_USE_TLS: ${SMTP_USE_TLS:-true}
+      SMTP_USE_SSL: ${SMTP_USE_SSL:-false}
+    volumes:
+      - gemini_brief_data:/data
+
+volumes:
+  gemini_brief_data:
