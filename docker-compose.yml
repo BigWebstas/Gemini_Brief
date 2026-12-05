@@ -17,6 +17,12 @@ services:
       PGID: ${PGID:-100}
       UMASK: ${UMASK:-022}
       DATA_DIR: /data
+      BACKUP_ENABLED: ${BACKUP_ENABLED:-true}
+      BACKUP_DIR: ${BACKUP_DIR:-/data/backups}
+      BACKUP_CRON: ${BACKUP_CRON:-0 3 * * *}
+      BACKUP_RETENTION_COUNT: ${BACKUP_RETENTION_COUNT:-7}
+      INBOX_EXPORT_ENABLED: ${INBOX_EXPORT_ENABLED:-true}
+      INBOX_DIR: ${INBOX_DIR:-/inbox}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USERNAME: ${SMTP_USERNAME:-}
@@ -27,6 +33,8 @@ services:
       SMTP_USE_SSL: ${SMTP_USE_SSL:-false}
     volumes:
       - gemini_brief_data:/data
+      - gemini_brief_inbox:/inbox
 
 volumes:
   gemini_brief_data:
+  gemini_brief_inbox:

@@ -52,6 +52,8 @@ CREATE TABLE IF NOT EXISTS runs (
     model_used TEXT NOT NULL DEFAULT '',
     email_status TEXT NOT NULL DEFAULT 'skipped',
     email_error TEXT NOT NULL DEFAULT '',
+    inbox_path TEXT NOT NULL DEFAULT '',
+    inbox_error TEXT NOT NULL DEFAULT '',
     error_message TEXT NOT NULL DEFAULT '',
     started_at TEXT NOT NULL,
     finished_at TEXT
@@ -93,6 +95,14 @@ class Database:
     def _init_schema(self) -> None:
         with self._connect() as conn:
             conn.executescript(SCHEMA_SQL)
+            existing_cols = {
+                str(row["name"])
+                for row in conn.execute("PRAGMA table_info(runs)").fetchall()
+            }
+            if "inbox_path" not in existing_cols:
+                conn.execute("ALTER TABLE runs ADD COLUMN inbox_path TEXT NOT NULL DEFAULT ''")
+            if "inbox_error" not in existing_cols:
+                conn.execute("ALTER TABLE runs ADD COLUMN inbox_error TEXT NOT NULL DEFAULT ''")
 
     def mark_stale_runs_failed(self) -> int:
         now = utc_now_iso()
@@ -236,6 +246,8 @@ class Database:
             "model_used": row["model_used"],
             "email_status": row["email_status"],
             "email_error": row["email_error"],
+            "inbox_path": row["inbox_path"] if "inbox_path" in row.keys() else "",
+            "inbox_error": row["inbox_error"] if "inbox_error" in row.keys() else "",
             "error_message": row["error_message"],
             "started_at": row["started_at"],
             "finished_at": row["finished_at"],
@@ -274,6 +286,8 @@ class Database:
         model_used: str,
         email_status: str = "skipped",
         email_error: str = "",
+        inbox_path: str = "",
+        inbox_error: str = "",
     ) -> dict[str, Any] | None:
         now = utc_now_iso()
         sources_payload = [s.model_dump() for s in sources]
@@ -288,6 +302,8 @@ class Database:
                     model_used = ?,
                     email_status = ?,
                     email_error = ?,
+                    inbox_path = ?,
+                    inbox_error = ?,
                     error_message = '',
                     finished_at = ?
                 WHERE id = ?
@@ -299,6 +315,8 @@ class Database:
                     model_used,
                     email_status,
                     email_error,
+                    inbox_path,
+                    inbox_error,
                     now,
                     run_id,
                 ),
@@ -516,6 +534,12 @@ class Database:
             smtp_use_ssl=eff.smtp_use_ssl,
             smtp_configured=smtp_configured,
             default_timezone=env.timezone,
+            backup_enabled=env.backup_enabled,
+            backup_dir=str(env.effective_backup_dir),
+            backup_cron=env.backup_cron,
+            backup_retention_count=env.backup_retention_count,
+            inbox_enabled=bool(env.effective_inbox_dir),
+            inbox_dir=str(env.effective_inbox_dir) if env.effective_inbox_dir else "",
         )
 
     def update_settings(self, patch: SettingsUpdate, env: EnvConfig) -> SettingsOut:

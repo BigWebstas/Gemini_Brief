@@ -9,6 +9,7 @@ A self-hosted, Unraid-compatible Docker container with a Web UI where you define
 - **Markdown-First Output**: View rendered or raw Markdown in the Web UI, copy with one click, download `.md` files, and inspect the search queries and grounded sources Gemini used.
 - **Built-in Cron Scheduler**: Pick from schedule presets (daily, weekdays, weekly, every 6 hours, hourly) or enter any 5-field cron expression with per-brief timezone support.
 - **Optional Email Delivery**: Send compiled briefings automatically on schedule (or re-send any past run on demand) via SMTP with both styled HTML and plain-text Markdown parts.
+- **Automatic Backups & Markdown Inbox**: Runs scheduled online SQLite backups (`BACKUP_DIR`, default `/data/backups`, with automatic retention pruning and manual "Back Up Now" button) and copies each newly generated brief immediately as a `.md` file with YAML frontmatter into `/inbox` (or any custom `INBOX_DIR`).
 - **Built-in Login Protection**: Optional hard-set single-user login via `AUTH_USERNAME` and `AUTH_PASSWORD` environment variables with HMAC-signed `HttpOnly` session cookies.
 - **Unraid Ready**: Supports `PUID`/`PGID` (defaults `99:100`, Unraid's `nobody:users`), `UMASK`, `/data` persistent SQLite storage, OCI/Unraid labels, healthcheck, and a Community Applications XML template (`unraid/gemini-brief.xml`).
 
@@ -51,6 +52,12 @@ All settings can be provided via environment variables **or** updated directly i
 | `PUID` / `PGID` | `99` / `100` | User/group ID for container process and `/data` ownership (Unraid `nobody:users`) |
 | `UMASK` | `022` | File creation mask for `/data` |
 | `DATA_DIR` | `/data` | Directory where `gemini_brief.db` is stored |
+| `BACKUP_ENABLED` | `true` | Enable scheduled automatic SQLite backups |
+| `BACKUP_DIR` | `/data/backups` | Destination directory for SQLite backup snapshots |
+| `BACKUP_CRON` | `0 3 * * *` | 5-field cron schedule for automatic backups (uses `TZ`) |
+| `BACKUP_RETENTION_COUNT` | `7` | Number of backup files to retain (`0` keeps all) |
+| `INBOX_EXPORT_ENABLED` | `true` | Automatically copy each completed brief as a `.md` file to `INBOX_DIR` |
+| `INBOX_DIR` | `/inbox` | Directory where Markdown copies of completed briefs are written |
 | `SMTP_HOST` | *(empty)* | SMTP server hostname (e.g. `smtp.gmail.com`) |
 | `SMTP_PORT` | `587` | SMTP port (`587` for STARTTLS, `465` for SSL) |
 | `SMTP_USERNAME` | *(empty)* | SMTP login username |

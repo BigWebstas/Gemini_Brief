@@ -12,6 +12,12 @@ LABEL org.opencontainers.image.title="Gemini Brief" \
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     DATA_DIR=/data \
+    BACKUP_ENABLED=true \
+    BACKUP_DIR=/data/backups \
+    BACKUP_CRON="0 3 * * *" \
+    BACKUP_RETENTION_COUNT=7 \
+    INBOX_EXPORT_ENABLED=true \
+    INBOX_DIR=/inbox \
     HOST=0.0.0.0 \
     PORT=8000 \
     TZ=UTC \
@@ -21,7 +27,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-RUN mkdir -p /data && chmod 777 /data
+RUN mkdir -p /data /inbox && chmod 777 /data /inbox
 
 COPY pyproject.toml ./
 COPY gemini_brief ./gemini_brief
@@ -29,7 +35,7 @@ COPY gemini_brief ./gemini_brief
 RUN pip install --no-cache-dir .
 
 EXPOSE 8000
-VOLUME ["/data"]
+VOLUME ["/data", "/inbox"]
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)" || exit 1

@@ -59,6 +59,9 @@ def _make_env(
     auth_username: str = "",
     auth_password: str = "",
     auth_secret: str = "",
+    backup_dir: Path | None = None,
+    inbox_dir: Path | None = None,
+    backup_retention_count: int = 7,
 ) -> EnvConfig:
     return EnvConfig(
         data_dir=tmp_path,
@@ -77,6 +80,12 @@ def _make_env(
         auth_username=auth_username,
         auth_password=auth_password,
         auth_secret=auth_secret,
+        backup_enabled=True,
+        backup_dir=backup_dir if backup_dir is not None else (tmp_path / "backups"),
+        backup_cron="0 3 * * *",
+        backup_retention_count=backup_retention_count,
+        inbox_enabled=True,
+        inbox_dir=inbox_dir if inbox_dir is not None else (tmp_path / "inbox"),
     )
 
 
@@ -277,3 +286,75 @@ def test_env_auth_protects_api_and_manages_sessions(tmp_path: Path):
     with TestClient(rotated_app) as client:
         client.cookies.set("gemini_brief_session", saved_cookie)
         assert client.get("/api/briefs").status_code == 401
+
+
+def test_auto_backup_and_inbox_markdown_export(tmp_path: Path):
+    import sqlite3
+
+    custom_backups = tmp_path / "custom-backups"
+    custom_inbox = tmp_path / "custom-inbox"
+    env = _make_env(
+        tmp_path,
+        backup_dir=custom_backups,
+        inbox_dir=custom_inbox,
+        backup_retention_count=2,
+    )
+    app = create_app(env=env, gemini_service=FakeGeminiService(), email_service=FakeEmailService())
+
+    with TestClient(app) as client:
+        # Settings expose scheduled backup and inbox paths
+        settings = client.get("/api/settings").json()
+        assert settings["backup_enabled"] is True
+        assert settings["backup_dir"] == str(custom_backups)
+        assert settings["next_backup_at"] is not None
+        assert settings["inbox_enabled"] is True
+        assert settings["inbox_dir"] == str(custom_inbox)
+
+        # Create and run a brief -> Markdown is automatically written into inbox_dir
+        brief = client.post(
+            "/api/briefs",
+            json={
+                "title": "Denver Events",
+                "places": ["Denver, CO"],
+                "topics": ["live music"],
+                "areas": ["RiNo"],
+            },
+        ).json()
+
+        run = client.post(f"/api/briefs/{brief['id']}/run?wait=true").json()
+        assert run["status"] == "completed"
+        assert run["inbox_error"] == ""
+        assert run["inbox_path"]
+        exported_file = Path(run["inbox_path"])
+        assert exported_file.exists()
+        assert exported_file.parent == custom_inbox
+        content = exported_file.read_text(encoding="utf-8")
+        assert 'title: "Denver Events"' in content
+        assert 'places: ["Denver, CO"]' in content
+        assert "# Denver Events" in content
+
+        # Second run in the same minute gets a unique filename instead of overwriting
+        run2 = client.post(f"/api/briefs/{brief['id']}/run?wait=true").json()
+        exported_file2 = Path(run2["inbox_path"])
+        assert exported_file2.exists()
+        assert exported_file2 != exported_file
+
+        # Trigger 3 backups -> retention=2 prunes the oldest automatically
+        created_names = []
+        for _ in range(3):
+            res = client.post("/api/backups/run")
+            assert res.status_code == 200
+            created_names.append(res.json()["filename"])
+
+        listed = client.get("/api/backups").json()
+        assert len(listed) == 2
+
+        # Verify the backup file is a valid readable SQLite database containing our brief
+        latest_backup_path = Path(listed[0]["path"])
+        assert latest_backup_path.exists()
+        conn = sqlite3.connect(latest_backup_path)
+        try:
+            titles = [row[0] for row in conn.execute("SELECT title FROM briefs").fetchall()]
+            assert titles == ["Denver Events"]
+        finally:
+            conn.close()

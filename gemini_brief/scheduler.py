@@ -14,8 +14,10 @@ from gemini_brief.config import EnvConfig
 from gemini_brief.db import Database
 from gemini_brief.email_service import EmailService
 from gemini_brief.gemini_service import GeminiService
+from gemini_brief.storage_service import create_database_backup, export_brief_to_inbox
 
 logger = logging.getLogger(__name__)
+BACKUP_JOB_ID = "system:backup"
 
 
 class BriefNotFoundError(Exception):
@@ -58,6 +60,7 @@ class BriefScheduler:
         self.scheduler.start()
         self._started = True
         self.sync_all_briefs()
+        self.sync_backup_job()
 
     def shutdown(self) -> None:
         if self._started:
@@ -67,7 +70,59 @@ class BriefScheduler:
     def scheduled_job_count(self) -> int:
         if not self._started:
             return 0
-        return len(self.scheduler.get_jobs())
+        return sum(1 for job in self.scheduler.get_jobs() if job.id.startswith("brief:"))
+
+    def sync_backup_job(self) -> None:
+        if not self._started:
+            return
+        if not self.env.backup_enabled:
+            if self.scheduler.get_job(BACKUP_JOB_ID) is not None:
+                self.scheduler.remove_job(BACKUP_JOB_ID)
+            return
+
+        tz = ZoneInfo(self.env.timezone)
+        try:
+            trigger = CronTrigger.from_crontab(self.env.backup_cron, timezone=tz)
+        except Exception as exc:
+            logger.warning(
+                "Invalid BACKUP_CRON '%s' (%s); falling back to '0 3 * * *'",
+                self.env.backup_cron,
+                exc,
+            )
+            trigger = CronTrigger.from_crontab("0 3 * * *", timezone=tz)
+
+        self.scheduler.add_job(
+            self._scheduled_backup_callback,
+            trigger=trigger,
+            id=BACKUP_JOB_ID,
+            replace_existing=True,
+            coalesce=True,
+            max_instances=1,
+            misfire_grace_time=3600,
+        )
+
+    def get_next_backup_at(self) -> str | None:
+        if not self._started:
+            return None
+        job = self.scheduler.get_job(BACKUP_JOB_ID)
+        if not job or not job.next_run_time:
+            return None
+        return job.next_run_time.isoformat()
+
+    async def _scheduled_backup_callback(self) -> None:
+        try:
+            info = await self.run_backup_now()
+            logger.info("Scheduled SQLite backup created: %s (%d bytes)", info["path"], info["size_bytes"])
+        except Exception:
+            logger.exception("Scheduled SQLite backup failed")
+
+    async def run_backup_now(self) -> dict[str, Any]:
+        return await asyncio.to_thread(
+            create_database_backup,
+            self.db.db_path,
+            self.env.effective_backup_dir,
+            self.env.backup_retention_count,
+        )
 
     def sync_all_briefs(self) -> None:
         for brief in self.db.list_briefs():
@@ -164,6 +219,29 @@ class BriefScheduler:
                 self.gemini_service.generate_brief, brief, settings
             )
 
+            inbox_path = ""
+            inbox_error = ""
+            inbox_dir = self.env.effective_inbox_dir
+            if inbox_dir is not None:
+                try:
+                    exported = await asyncio.to_thread(
+                        export_brief_to_inbox,
+                        inbox_dir,
+                        brief,
+                        run_id,
+                        result.markdown_content,
+                        result.model_used,
+                    )
+                    inbox_path = str(exported)
+                except Exception as inbox_exc:
+                    logger.warning(
+                        "Inbox Markdown export failed for brief %d run %d: %s",
+                        brief_id,
+                        run_id,
+                        inbox_exc,
+                    )
+                    inbox_error = str(inbox_exc)
+
             email_status = "skipped"
             email_error = ""
             if brief.get("send_email"):
@@ -189,6 +267,8 @@ class BriefScheduler:
                 model_used=result.model_used,
                 email_status=email_status,
                 email_error=email_error,
+                inbox_path=inbox_path,
+                inbox_error=inbox_error,
             )
             assert updated is not None
             return updated

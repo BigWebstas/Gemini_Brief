@@ -21,6 +21,7 @@ from gemini_brief.email_service import EmailService
 from gemini_brief.gemini_service import GeminiService
 from gemini_brief.models import (
     AuthStatusOut,
+    BackupInfo,
     BriefCreate,
     BriefOut,
     BriefUpdate,
@@ -37,6 +38,7 @@ from gemini_brief.scheduler import (
     BriefNotFoundError,
     BriefScheduler,
 )
+from gemini_brief.storage_service import list_database_backups
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -57,6 +59,8 @@ def _to_run_summary(run: dict[str, Any] | None) -> RunSummary | None:
         model_used=run["model_used"],
         email_status=run["email_status"],
         email_error=run["email_error"],
+        inbox_path=run.get("inbox_path", ""),
+        inbox_error=run.get("inbox_error", ""),
         error_message=run["error_message"],
         started_at=run["started_at"],
         finished_at=run["finished_at"],
@@ -285,15 +289,32 @@ def create_app(
             raise HTTPException(status_code=404, detail="Run not found")
         return Response(status_code=204)
 
-    # --- Settings ---
+    # --- Settings & Backups ---
 
     @app.get("/api/settings", response_model=SettingsOut)
     async def get_settings() -> SettingsOut:
-        return db.get_public_settings(config)
+        settings = db.get_public_settings(config)
+        settings.next_backup_at = coordinator.get_next_backup_at()
+        return settings
 
     @app.put("/api/settings", response_model=SettingsOut)
     async def update_settings(payload: SettingsUpdate) -> SettingsOut:
-        return db.update_settings(payload, config)
+        settings = db.update_settings(payload, config)
+        settings.next_backup_at = coordinator.get_next_backup_at()
+        return settings
+
+    @app.get("/api/backups", response_model=list[BackupInfo])
+    async def list_backups() -> list[BackupInfo]:
+        backups = await asyncio.to_thread(list_database_backups, config.effective_backup_dir)
+        return [BackupInfo(**b) for b in backups]
+
+    @app.post("/api/backups/run", response_model=BackupInfo)
+    async def trigger_backup() -> BackupInfo:
+        try:
+            created = await coordinator.run_backup_now()
+            return BackupInfo(**created)
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=f"Backup failed: {exc}") from exc
 
     @app.post("/api/settings/test-email")
     async def test_email(payload: TestEmailRequest | None = None) -> dict[str, Any]:

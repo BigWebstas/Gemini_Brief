@@ -540,9 +540,15 @@
   }
 
   function renderEmailBadge(run) {
-    if (run.email_status === "sent") return `<span class="badge badge-ok">Emailed</span>`;
-    if (run.email_status === "failed") return `<span class="badge badge-warn">Email Failed</span>`;
-    return "";
+    const badges = [];
+    if (run.email_status === "sent") badges.push(`<span class="badge badge-ok">Emailed</span>`);
+    else if (run.email_status === "failed") badges.push(`<span class="badge badge-warn">Email Failed</span>`);
+    if (run.inbox_path) {
+      badges.push(`<span class="badge badge-info" title="${escapeHtml(run.inbox_path)}">Inbox .md</span>`);
+    } else if (run.inbox_error) {
+      badges.push(`<span class="badge badge-warn" title="${escapeHtml(run.inbox_error)}">Inbox Failed</span>`);
+    }
+    return badges.join(" ");
   }
 
   function renderBriefDetail(container) {
@@ -756,10 +762,14 @@
       `;
     }
 
-    const emailWarning =
+    const emailWarning = [
       run.email_status === "failed"
         ? `<div class="alert alert-warn"><strong>Brief generated, but email delivery failed:</strong> ${escapeHtml(run.email_error)}</div>`
-        : "";
+        : "",
+      run.inbox_error
+        ? `<div class="alert alert-warn"><strong>Brief generated, but saving to inbox failed:</strong> ${escapeHtml(run.inbox_error)}</div>`
+        : "",
+    ].join("");
 
     const body =
       state.markdownMode === "raw"
@@ -1070,7 +1080,47 @@
     document.getElementById("set-smtp-tls").checked = Boolean(s.smtp_use_tls);
     document.getElementById("set-smtp-ssl").checked = Boolean(s.smtp_use_ssl);
 
+    const backupLine = s.backup_enabled
+      ? `<strong>Auto-Backups:</strong> <code>${escapeHtml(s.backup_dir)}</code> (cron <code>${escapeHtml(s.backup_cron)}</code>, keep ${escapeHtml(s.backup_retention_count === 0 ? "all" : s.backup_retention_count)}${s.next_backup_at ? `, next: ${escapeHtml(formatDateTime(s.next_backup_at))}` : ""})`
+      : `<strong>Auto-Backups:</strong> Disabled (<code>BACKUP_ENABLED=false</code>)`;
+    const inboxLine = s.inbox_enabled
+      ? `<strong>Markdown Inbox:</strong> <code>${escapeHtml(s.inbox_dir)}</code> (auto-exported when each brief completes)`
+      : `<strong>Markdown Inbox:</strong> Disabled`;
+    document.getElementById("storage-info-box").innerHTML = `${backupLine}<br />${inboxLine}`;
+    loadBackupSummary();
+
     document.getElementById("settings-modal").classList.remove("hidden");
+  }
+
+  async function loadBackupSummary() {
+    const hint = document.getElementById("backup-count-hint");
+    hint.textContent = "Checking backups…";
+    try {
+      const backups = await api("/api/backups");
+      if (!backups.length) {
+        hint.textContent = "No backups created yet.";
+      } else {
+        const latest = backups[0];
+        const kb = Math.max(1, Math.round(latest.size_bytes / 1024));
+        hint.textContent = `${backups.length} backup(s) • Latest: ${latest.filename} (${kb} KB)`;
+      }
+    } catch (err) {
+      hint.textContent = `Could not list backups: ${err.message}`;
+    }
+  }
+
+  async function runBackupNow() {
+    const btn = document.getElementById("btn-run-backup");
+    btn.disabled = true;
+    try {
+      const created = await api("/api/backups/run", { method: "POST" });
+      showToast(`Backup created: ${created.filename}`);
+      await loadBackupSummary();
+    } catch (err) {
+      showToast(err.message, "error");
+    } finally {
+      btn.disabled = false;
+    }
   }
 
   function closeSettingsModal() {
@@ -1227,6 +1277,7 @@
     document.getElementById("settings-modal-cancel").addEventListener("click", closeSettingsModal);
     document.getElementById("settings-form").addEventListener("submit", saveSettingsForm);
     document.getElementById("btn-test-email").addEventListener("click", sendTestEmail);
+    document.getElementById("btn-run-backup").addEventListener("click", runBackupNow);
 
     // Close modals on Escape
     document.addEventListener("keydown", (evt) => {

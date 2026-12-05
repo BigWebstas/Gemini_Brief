@@ -110,6 +110,8 @@ class RunSummary(BaseModel):
     model_used: str = ""
     email_status: Literal["skipped", "sent", "failed"] = "skipped"
     email_error: str = ""
+    inbox_path: str = ""
+    inbox_error: str = ""
     error_message: str = ""
     started_at: str
     finished_at: str | None = None
@@ -158,6 +160,20 @@ class SettingsOut(BaseModel):
     smtp_use_ssl: bool
     smtp_configured: bool
     default_timezone: str
+    backup_enabled: bool = True
+    backup_dir: str = ""
+    backup_cron: str = "0 3 * * *"
+    backup_retention_count: int = 7
+    next_backup_at: str | None = None
+    inbox_enabled: bool = True
+    inbox_dir: str = ""
+
+
+class BackupInfo(BaseModel):
+    filename: str
+    path: str
+    size_bytes: int
+    created_at: str
 
 
 class SettingsUpdate(BaseModel):
