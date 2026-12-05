@@ -358,3 +358,49 @@ def test_auto_backup_and_inbox_markdown_export(tmp_path: Path):
             assert titles == ["Denver Events"]
         finally:
             conn.close()
+
+        # Override backup and inbox settings via Settings API (as the Settings page does)
+        bad_cron = client.put("/api/settings", json={"backup_cron": "not a cron"})
+        assert bad_cron.status_code == 422
+
+        ui_backup_dir = tmp_path / "ui-backups"
+        ui_inbox_dir = tmp_path / "ui-inbox"
+        updated = client.put(
+            "/api/settings",
+            json={
+                "backup_enabled": False,
+                "backup_dir": str(ui_backup_dir),
+                "backup_cron": "30 4 * * *",
+                "backup_retention_count": 3,
+                "inbox_enabled": True,
+                "inbox_dir": str(ui_inbox_dir),
+            },
+        )
+        assert updated.status_code == 200
+        u = updated.json()
+        assert u["backup_enabled"] is False
+        assert u["next_backup_at"] is None
+        assert u["backup_dir"] == str(ui_backup_dir)
+        assert u["backup_cron"] == "30 4 * * *"
+        assert u["backup_retention_count"] == 3
+        assert u["inbox_dir"] == str(ui_inbox_dir)
+
+        # New brief run exports to the UI-configured inbox directory
+        run3 = client.post(f"/api/briefs/{brief['id']}/run?wait=true").json()
+        assert Path(run3["inbox_path"]).parent == ui_inbox_dir
+        assert Path(run3["inbox_path"]).exists()
+
+        # Manual backup uses the UI-configured backup directory
+        b_res = client.post("/api/backups/run")
+        assert b_res.status_code == 200
+        assert Path(b_res.json()["path"]).parent == ui_backup_dir
+
+        # Re-enabling backups reschedules the cron job, and disabling inbox skips export
+        re_enabled = client.put(
+            "/api/settings",
+            json={"backup_enabled": True, "inbox_enabled": False},
+        ).json()
+        assert re_enabled["next_backup_at"] is not None
+        run4 = client.post(f"/api/briefs/{brief['id']}/run?wait=true").json()
+        assert run4["inbox_path"] == ""
+        assert run4["inbox_error"] == ""

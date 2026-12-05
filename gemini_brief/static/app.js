@@ -1080,13 +1080,20 @@
     document.getElementById("set-smtp-tls").checked = Boolean(s.smtp_use_tls);
     document.getElementById("set-smtp-ssl").checked = Boolean(s.smtp_use_ssl);
 
-    const backupLine = s.backup_enabled
-      ? `<strong>Auto-Backups:</strong> <code>${escapeHtml(s.backup_dir)}</code> (cron <code>${escapeHtml(s.backup_cron)}</code>, keep ${escapeHtml(s.backup_retention_count === 0 ? "all" : s.backup_retention_count)}${s.next_backup_at ? `, next: ${escapeHtml(formatDateTime(s.next_backup_at))}` : ""})`
-      : `<strong>Auto-Backups:</strong> Disabled (<code>BACKUP_ENABLED=false</code>)`;
-    const inboxLine = s.inbox_enabled
-      ? `<strong>Markdown Inbox:</strong> <code>${escapeHtml(s.inbox_dir)}</code> (auto-exported when each brief completes)`
-      : `<strong>Markdown Inbox:</strong> Disabled`;
-    document.getElementById("storage-info-box").innerHTML = `${backupLine}<br />${inboxLine}`;
+    document.getElementById("set-backup-enabled").checked = Boolean(s.backup_enabled);
+    document.getElementById("set-backup-dir").value = s.backup_dir || "/data/backups";
+    document.getElementById("set-backup-cron").value = s.backup_cron || "0 3 * * *";
+    document.getElementById("set-backup-retention").value = String(
+      s.backup_retention_count ?? 7
+    );
+    document.getElementById("set-backup-next-hint").textContent = s.next_backup_at
+      ? `Next scheduled backup: ${formatDateTime(s.next_backup_at)}`
+      : s.backup_enabled
+        ? "5-field cron (uses server timezone)"
+        : "Scheduled backups disabled";
+
+    document.getElementById("set-inbox-enabled").checked = Boolean(s.inbox_enabled);
+    document.getElementById("set-inbox-dir").value = s.inbox_dir || "/inbox";
     loadBackupSummary();
 
     document.getElementById("settings-modal").classList.remove("hidden");
@@ -1129,6 +1136,7 @@
 
   async function saveSettingsForm(evt) {
     evt.preventDefault();
+    const retentionRaw = Number(document.getElementById("set-backup-retention").value);
     const payload = {
       gemini_model: document.getElementById("set-gemini-model").value.trim(),
       smtp_host: document.getElementById("set-smtp-host").value.trim(),
@@ -1138,6 +1146,12 @@
       smtp_to: document.getElementById("set-smtp-to").value.trim(),
       smtp_use_tls: document.getElementById("set-smtp-tls").checked,
       smtp_use_ssl: document.getElementById("set-smtp-ssl").checked,
+      backup_enabled: document.getElementById("set-backup-enabled").checked,
+      backup_dir: document.getElementById("set-backup-dir").value.trim(),
+      backup_cron: document.getElementById("set-backup-cron").value.trim(),
+      backup_retention_count: Number.isFinite(retentionRaw) && retentionRaw >= 0 ? Math.floor(retentionRaw) : 7,
+      inbox_enabled: document.getElementById("set-inbox-enabled").checked,
+      inbox_dir: document.getElementById("set-inbox-dir").value.trim(),
     };
 
     const key = document.getElementById("set-gemini-key").value.trim();

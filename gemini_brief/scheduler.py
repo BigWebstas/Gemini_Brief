@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -75,18 +76,19 @@ class BriefScheduler:
     def sync_backup_job(self) -> None:
         if not self._started:
             return
-        if not self.env.backup_enabled:
+        settings = self.db.get_runtime_settings(self.env)
+        if not settings.backup_enabled:
             if self.scheduler.get_job(BACKUP_JOB_ID) is not None:
                 self.scheduler.remove_job(BACKUP_JOB_ID)
             return
 
         tz = ZoneInfo(self.env.timezone)
         try:
-            trigger = CronTrigger.from_crontab(self.env.backup_cron, timezone=tz)
+            trigger = CronTrigger.from_crontab(settings.backup_cron, timezone=tz)
         except Exception as exc:
             logger.warning(
-                "Invalid BACKUP_CRON '%s' (%s); falling back to '0 3 * * *'",
-                self.env.backup_cron,
+                "Invalid backup cron '%s' (%s); falling back to '0 3 * * *'",
+                settings.backup_cron,
                 exc,
             )
             trigger = CronTrigger.from_crontab("0 3 * * *", timezone=tz)
@@ -117,11 +119,13 @@ class BriefScheduler:
             logger.exception("Scheduled SQLite backup failed")
 
     async def run_backup_now(self) -> dict[str, Any]:
+        settings = self.db.get_runtime_settings(self.env)
+        backup_dir = Path(settings.backup_dir).expanduser() if settings.backup_dir else self.env.effective_backup_dir
         return await asyncio.to_thread(
             create_database_backup,
             self.db.db_path,
-            self.env.effective_backup_dir,
-            self.env.backup_retention_count,
+            backup_dir,
+            settings.backup_retention_count,
         )
 
     def sync_all_briefs(self) -> None:
@@ -221,7 +225,11 @@ class BriefScheduler:
 
             inbox_path = ""
             inbox_error = ""
-            inbox_dir = self.env.effective_inbox_dir
+            inbox_dir = (
+                Path(settings.inbox_dir).expanduser()
+                if (settings.inbox_enabled and settings.inbox_dir.strip())
+                else None
+            )
             if inbox_dir is not None:
                 try:
                     exported = await asyncio.to_thread(

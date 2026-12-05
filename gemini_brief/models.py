@@ -143,6 +143,12 @@ class RuntimeSettings(BaseModel):
     smtp_to: str = ""
     smtp_use_tls: bool = True
     smtp_use_ssl: bool = False
+    backup_enabled: bool = True
+    backup_dir: str = "/data/backups"
+    backup_cron: str = "0 3 * * *"
+    backup_retention_count: int = 7
+    inbox_enabled: bool = True
+    inbox_dir: str = "/inbox"
 
 
 class SettingsOut(BaseModel):
@@ -189,6 +195,22 @@ class SettingsUpdate(BaseModel):
     smtp_to: str | None = None
     smtp_use_tls: bool | None = None
     smtp_use_ssl: bool | None = None
+    backup_enabled: bool | None = None
+    backup_dir: str | None = Field(default=None, max_length=1000)
+    backup_cron: str | None = Field(default=None, max_length=100)
+    backup_retention_count: int | None = Field(default=None, ge=0, le=3650)
+    inbox_enabled: bool | None = None
+    inbox_dir: str | None = Field(default=None, max_length=1000)
+
+    @field_validator("backup_cron")
+    @classmethod
+    def _validate_backup_cron(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            return ""
+        return validate_cron_expression(cleaned, "UTC")
 
 
 class SendEmailRequest(BaseModel):

@@ -292,13 +292,44 @@
         </div>
 
         <div class="form-section">
-          <h3>Automatic Backups &amp; Markdown Inbox</h3>
-          <div class="instructions-box" style="margin-top:0;margin-bottom:10px;" id="storage-info-box">
-            Loading backup and inbox paths…
+          <h3>Automatic SQLite Backups</h3>
+          <label class="checkbox-row">
+            <input id="set-backup-enabled" type="checkbox" checked />
+            <span>Enable scheduled SQLite backups</span>
+          </label>
+          <div class="form-group">
+            <label for="set-backup-dir">Backup Directory</label>
+            <input id="set-backup-dir" type="text" placeholder="/data/backups" />
+            <span class="hint">Container path (leave blank to revert to BACKUP_DIR / /data/backups).</span>
+          </div>
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label for="set-backup-cron">Backup Cron Schedule</label>
+              <input id="set-backup-cron" type="text" placeholder="0 3 * * *" />
+              <span class="hint" id="set-backup-next-hint">5-field cron (uses server timezone)</span>
+            </div>
+            <div class="form-group">
+              <label for="set-backup-retention">Keep Last N Backups</label>
+              <input id="set-backup-retention" type="number" min="0" max="3650" value="7" />
+              <span class="hint">Set 0 to keep all backups</span>
+            </div>
           </div>
           <div class="inline-actions">
             <button class="btn btn-secondary" type="button" id="btn-run-backup">Back Up Now</button>
             <span class="hint" id="backup-count-hint"></span>
+          </div>
+        </div>
+
+        <div class="form-section">
+          <h3>Markdown Inbox Export</h3>
+          <label class="checkbox-row">
+            <input id="set-inbox-enabled" type="checkbox" checked />
+            <span>Automatically copy each completed brief (.md) into Inbox</span>
+          </label>
+          <div class="form-group">
+            <label for="set-inbox-dir">Inbox Directory</label>
+            <input id="set-inbox-dir" type="text" placeholder="/inbox" />
+            <span class="hint">Container path where Markdown copies are written immediately upon completion (leave blank to revert to INBOX_DIR / /inbox).</span>
           </div>
         </div>
 

@@ -497,6 +497,12 @@ class Database:
             smtp_to=pick_str("smtp_to", env.smtp_to),
             smtp_use_tls=pick_bool("smtp_use_tls", env.smtp_use_tls),
             smtp_use_ssl=pick_bool("smtp_use_ssl", env.smtp_use_ssl),
+            backup_enabled=pick_bool("backup_enabled", env.backup_enabled),
+            backup_dir=pick_str("backup_dir", str(env.effective_backup_dir)),
+            backup_cron=pick_str("backup_cron", env.backup_cron),
+            backup_retention_count=max(0, pick_int("backup_retention_count", env.backup_retention_count)),
+            inbox_enabled=pick_bool("inbox_enabled", env.inbox_enabled),
+            inbox_dir=pick_str("inbox_dir", str(env.inbox_dir) if env.inbox_dir else ""),
         )
 
     def get_public_settings(self, env: EnvConfig) -> SettingsOut:
@@ -534,12 +540,12 @@ class Database:
             smtp_use_ssl=eff.smtp_use_ssl,
             smtp_configured=smtp_configured,
             default_timezone=env.timezone,
-            backup_enabled=env.backup_enabled,
-            backup_dir=str(env.effective_backup_dir),
-            backup_cron=env.backup_cron,
-            backup_retention_count=env.backup_retention_count,
-            inbox_enabled=bool(env.effective_inbox_dir),
-            inbox_dir=str(env.effective_inbox_dir) if env.effective_inbox_dir else "",
+            backup_enabled=eff.backup_enabled,
+            backup_dir=eff.backup_dir,
+            backup_cron=eff.backup_cron,
+            backup_retention_count=eff.backup_retention_count,
+            inbox_enabled=eff.inbox_enabled,
+            inbox_dir=eff.inbox_dir,
         )
 
     def update_settings(self, patch: SettingsUpdate, env: EnvConfig) -> SettingsOut:
@@ -561,6 +567,9 @@ class Database:
             "smtp_username",
             "smtp_from",
             "smtp_to",
+            "backup_dir",
+            "backup_cron",
+            "inbox_dir",
         ]
         for field in string_fields:
             val = getattr(patch, field)
@@ -574,6 +583,12 @@ class Database:
             updates["smtp_use_tls"] = "true" if patch.smtp_use_tls else "false"
         if patch.smtp_use_ssl is not None:
             updates["smtp_use_ssl"] = "true" if patch.smtp_use_ssl else "false"
+        if patch.backup_enabled is not None:
+            updates["backup_enabled"] = "true" if patch.backup_enabled else "false"
+        if patch.backup_retention_count is not None:
+            updates["backup_retention_count"] = str(patch.backup_retention_count)
+        if patch.inbox_enabled is not None:
+            updates["inbox_enabled"] = "true" if patch.inbox_enabled else "false"
 
         with self._connect() as conn:
             for key, val in updates.items():

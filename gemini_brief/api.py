@@ -300,12 +300,15 @@ def create_app(
     @app.put("/api/settings", response_model=SettingsOut)
     async def update_settings(payload: SettingsUpdate) -> SettingsOut:
         settings = db.update_settings(payload, config)
+        coordinator.sync_backup_job()
         settings.next_backup_at = coordinator.get_next_backup_at()
         return settings
 
     @app.get("/api/backups", response_model=list[BackupInfo])
     async def list_backups() -> list[BackupInfo]:
-        backups = await asyncio.to_thread(list_database_backups, config.effective_backup_dir)
+        runtime = db.get_runtime_settings(config)
+        backup_dir = Path(runtime.backup_dir).expanduser() if runtime.backup_dir else config.effective_backup_dir
+        backups = await asyncio.to_thread(list_database_backups, backup_dir)
         return [BackupInfo(**b) for b in backups]
 
     @app.post("/api/backups/run", response_model=BackupInfo)
